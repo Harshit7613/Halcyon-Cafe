@@ -1,8 +1,11 @@
 node_modules/
 dist/
 build/
+.next/
 .cache/
+# Keep .env, .env.local, and other environment files private.
 .env*
+!.env.example
 .vite/
 vite.config.*.timestamp-*
 *.tsbuildinfo
