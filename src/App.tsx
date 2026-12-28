@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Kitchen, PrepCountdown, saveTicket, Tracker as LocalTracker, useTickets, type Ticket } from './orders'
 import { CopyTrackingLink, greeting, orderDestination, prepMinutes, ReceiptActions, ReceiptCard, trackingPath, type ReceiptContact } from './receipts'
+import { cafeEvents, campaignEnd, Events, RSVPForm, useCampaign, type CafeEvent } from './events'
 
 const paths: Record<string, ReactNode> = {
   coffee: <><path d="M3 9h15v4a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6zM18 9h2a2 2 0 0 1 0 4h-2M2 22h18M8 2v3m5-3v3"/></>,
@@ -58,6 +59,7 @@ const menu: Item[] = [winter[0], winter[10], winter[3], ...winter.filter((_, ind
   { id: 4, name: 'Classic Margherita Wood-Fired Pizza', category: 'Pizzas', price: 299, veg: true, time: 18, rating: '4.8', description: 'Blistered crust, crushed tomato, fresh mozzarella and fragrant basil.', tags: ["Chef's Special"] },
   { id: 5, name: 'Classic Hazelnut Cold Coffee', category: 'Coffee & Beverages', price: 189, veg: true, time: 6, rating: '4.7', description: 'House espresso and toasted hazelnut blended with chilled milk.', tags: ['Bestseller'] },
   { id: 7, name: 'Smoky BBQ Chicken Wings', category: 'Sides & Fries', price: 259, veg: false, time: 15, rating: '4.8', description: 'Juicy roasted wings tossed in a sticky, smoky barbecue glaze.', tags: ['Spicy'] },
+  { id: 30, name: 'Rooftop BBQ Party Platter', category: 'Sides & Fries', price: 549, veg: false, time: 18, rating: '4.8', description: 'Smoky BBQ wings, loaded jalapeño fries and two house dips to share.', tags: ['Party platter', 'Winter favorite'] },
   { id: 8, name: 'Pepperoni & Chicken Loaded Pizza', category: 'Pizzas', price: 349, veg: false, time: 20, rating: '4.9', description: 'Wood-fired dough with pepperoni, roasted chicken and bubbling mozzarella.', tags: ['Bestseller'] },
 ]
 type Combo = Item & { savings: number; photo: string; choices?: string[] }
@@ -86,7 +88,7 @@ function FoodPhoto({ id, className = '', eager = false, alt = '' }: { id: number
   const [failed, setFailed] = useState(false)
   return <div className={`relative overflow-hidden bg-[#36241b] ${className}`}>
     {failed ? <div className="absolute inset-0 grid place-items-center text-white/80" aria-label="Food photo unavailable"><Icon name={id === 'hero' ? 'coffee' : 'dine'} size={34}/></div> :
-      <img src={`/menu/${id === 24 ? 23 : id}.webp`} alt={alt} loading={eager ? 'eager' : 'lazy'} onError={() => setFailed(true)} className="size-full object-cover object-center" />}
+      <img src={`/menu/${id === 24 ? 23 : id === 30 ? 7 : id}.webp`} alt={alt} loading={eager ? 'eager' : 'lazy'} onError={() => setFailed(true)} className="size-full object-cover object-center" />}
   </div>
 }
 
@@ -269,7 +271,7 @@ function Menu() {
   const [checkingOut, setCheckingOut] = useState(false)
   const [tip, setTip] = useState(0)
   const [code, setCode] = useState('')
-  const [promo, setPromo] = useState(false)
+  const [promo, setPromo] = useState<'WINTER15' | 'NEWYEAR15' | null>(null)
   const [promoMessage, setPromoMessage] = useState('')
   const [payment, setPayment] = useState('Pay at Counter')
   const [error, setError] = useState('')
@@ -277,6 +279,18 @@ function Menu() {
   const [confirming, setConfirming] = useState(false)
   const [placed, setPlaced] = useState<{ ticket: Ticket; contact: ReceiptContact } | null>(null)
   const [receiptName, setReceiptName] = useState('')
+  const [rsvpEvent, setRsvpEvent] = useState<CafeEvent | null>(null)
+  const campaignActive = useCampaign()
+  const [announcementDismissed, setAnnouncementDismissed] = useState(() => {
+    try { return sessionStorage.getItem('halcyon-nye-announcement-hidden') === '1' } catch { return false }
+  })
+  useEffect(() => {
+    if (!campaignActive) return
+    const anchor = window.location.hash.slice(1)
+    if (anchor !== 'events' && !cafeEvents.some(event => event.id === anchor)) return
+    const id = requestAnimationFrame(() => document.getElementById(anchor)?.scrollIntoView())
+    return () => cancelAnimationFrame(id)
+  }, [campaignActive])
   const tickets = useTickets()
   const confirmedTicket = placed ? tickets.find(ticket => ticket.id === placed.ticket.id) ?? placed.ticket : null
   const orderDetails = useRef<HTMLElement>(null)
@@ -288,7 +302,12 @@ function Menu() {
   const comboSavings = pasta.slice(0, comboDrinks).reduce((sum, price) => sum + price + 189 - 299, 0)
   const eligible = subtotal - comboSavings
   const cookies = Math.min(...[[15], [23,24]].map(ids => cart.filter(line => ids.includes(line.item.id)).reduce((sum, line) => sum + line.quantity, 0)))
-  const discount = promo && eligible > 499 ? round(eligible * 0.15) : 0
+  const newYearSubtotal = cart.reduce((sum, line) => sum + (line.item.category === 'Combos' || line.item.tags.includes('Party platter') ? line.unit * line.quantity : 0), 0)
+  const discount = promo === 'WINTER15' && eligible > 499 ? round(eligible * 0.15) :
+    promo === 'NEWYEAR15' && campaignActive ? round(newYearSubtotal * 0.15) : 0
+  const promoStatus = promo === 'NEWYEAR15'
+    ? !campaignActive ? 'NEWYEAR15 has ended.' : discount ? 'NEWYEAR15 applied: 15% off combos and party platters.' : 'Add a combo or party platter to use NEWYEAR15.'
+    : discount ? 'WINTER15 applied: 15% off.' : 'WINTER15 needs a subtotal above ₹499 after combo savings.'
   const gst = round((eligible - discount) * 0.05)
   const total = round(eligible - discount + gst + tip)
   const orderLabel = mode === 'Dine-In' ? (table.trim() ? `Dine-In • Table ${table.trim().padStart(2, '0')}` : 'Dine-In • No table selected') : fulfilment === 'Pickup' ? `Takeaway • ${details.name.trim() || 'Pickup'}` : `Delivery • ${details.address.trim() || 'No address provided'}`
@@ -296,7 +315,7 @@ function Menu() {
   const matches = (item: Item) =>
     (diet === 'All' || item.veg === (diet === 'Pure Veg')) &&
     `${item.name} ${item.description} ${item.category}`.toLowerCase().includes(query)
-  const visible = menu.filter(item => (pairing ? [15,23,24].includes(item.id) : category === 'All' || item.category === category || category === 'Winter Specials' && item.tags.includes('Winter favorite')) && matches(item))
+  const visible = menu.filter(item => (item.id !== 30 || campaignActive) && (pairing ? [15,23,24].includes(item.id) : category === 'All' || item.category === category || category === 'Winter Specials' && item.tags.includes('Winter favorite')) && matches(item))
   const visibleCombos = combos.filter(matches)
   const showCombos = !pairing && (category === 'All' || category === 'Combos') && (visibleCombos.length > 0 || category === 'Combos')
 
@@ -320,9 +339,14 @@ function Menu() {
     setCheckingOut(true)
   }
   function applyPromo() {
-    const valid = code.trim().toUpperCase() === 'WINTER15'
-    setPromo(valid)
-    setPromoMessage(valid ? '' : 'That code could not be applied.')
+    const requested = code.trim().toUpperCase()
+    if (requested === 'WINTER15' || requested === 'NEWYEAR15' && Date.now() < campaignEnd) {
+      setPromo(requested)
+      setPromoMessage('')
+    } else {
+      setPromo(null)
+      setPromoMessage(requested === 'NEWYEAR15' ? 'NEWYEAR15 has ended.' : 'That code could not be applied.')
+    }
   }
   function locate() {
     if (!navigator.geolocation) { setLocationMessage('Location is unavailable. Enter your address manually.'); return }
@@ -342,6 +366,12 @@ function Menu() {
     setConfirming(true)
   }
   function confirmOrder() {
+    if (promo === 'NEWYEAR15' && Date.now() >= campaignEnd && discount) {
+      setPromo(null)
+      setConfirming(false)
+      setError('NEWYEAR15 has ended. Please review your updated total.')
+      return
+    }
     const id = crypto.randomUUID()
     const dineIn = mode === 'Dine-In'
     const ticket: Ticket = {
@@ -354,7 +384,7 @@ function Menu() {
       total_amount: total, payment_method: payment, payment_status: payment === 'Pay at Counter' ? 'pay_at_counter' : 'simulated',
       order_status: 'received', created_at: new Date().toISOString(),
       estimated_prep_minutes: prepMinutes(cart.map(line => ({ category: line.item.category, time: line.item.time, quantity: line.quantity }))),
-      receipt: { subtotal, gst, discount, comboSavings, tip },
+      receipt: { subtotal, gst, discount, comboSavings, tip, promoCode: discount ? promo ?? undefined : undefined },
     }
     try {
       saveTicket(ticket)
@@ -363,7 +393,7 @@ function Menu() {
       setConfirming(false)
       setCart([])
       setTip(0)
-      setPromo(false)
+      setPromo(null)
       setCode('')
       setPromoMessage('')
       setReceiptName('')
@@ -380,7 +410,7 @@ function Menu() {
   const clearFilters = () => { setSearch(''); setCategory('All'); setDiet('All'); setPairing(false) }
   function showOffer(index: number) {
     if (index === 1) {
-      setCode('WINTER15'); setPromo(true); setPromoMessage('')
+      setCode('WINTER15'); setPromo('WINTER15'); setPromoMessage('')
       if (count) { openCheckout(); return }
     }
     clearFilters()
@@ -391,14 +421,21 @@ function Menu() {
   }
 
   return <div className="min-h-dvh bg-canvas text-ink">
+    {campaignActive && !announcementDismissed && <div className="bg-noir text-[#fff1dc]">
+      <div className="mx-auto flex max-w-[1320px] items-center justify-between gap-2 px-4 sm:px-6">
+        <p className="text-sm leading-snug"><span aria-hidden="true" className="mr-2 text-[#ffd09b]">✦</span><strong>NYE DJ Night &amp; Live Singing at Halcyon Cafe</strong><span className="mx-2 hidden sm:inline">—</span><span className="block sm:inline"><a href="#events" className="inline-flex min-h-11 items-center py-1 font-extrabold text-[#ffd09b] underline underline-offset-4">Reserve Your Table</a> <span className="text-[#f4dfce]">| Valid till 1 Jan 2027</span></span></p>
+        <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-white/15" aria-label="Dismiss New Year announcement" onClick={() => { setAnnouncementDismissed(true); try { sessionStorage.setItem('halcyon-nye-announcement-hidden', '1') } catch { /* Storage is optional. */ } }}><Icon name="close" size={18}/></button>
+      </div>
+    </div>}
     <header className="sticky top-0 z-30 border-b border-line bg-canvas/90 backdrop-blur-lg">
       <div className="mx-auto flex h-[68px] max-w-[1320px] items-center justify-between gap-2 px-4 sm:px-6">
-        <button onClick={() => setGallery(true)} className="flex min-h-11 shrink-0 items-center gap-2.5 text-left" aria-label="Halcyon Cafe gallery">
-          <span className="grid size-10 place-items-center rounded-[12px] bg-brand text-white"><Icon name="coffee" size={22}/></span>
-          <span><span className="block font-display text-[22px] leading-none font-bold tracking-tight sm:text-[25px]">Halcyon Cafe</span><span className="mt-1 hidden text-xs font-bold tracking-[.17em] text-muted uppercase sm:block">Kitchen & Coffee</span></span>
+        <button onClick={() => setGallery(true)} className="flex min-h-11 shrink-0 items-center gap-2 text-left sm:gap-2.5" aria-label="Halcyon Cafe gallery">
+          <span className="grid size-8 place-items-center rounded-[12px] bg-brand text-white min-[380px]:size-10"><Icon name="coffee" size={22}/></span>
+          <span><span className="block font-display text-[18px] leading-none font-bold tracking-tight min-[380px]:text-[22px] sm:text-[25px]">Halcyon Cafe</span><span className="mt-1 hidden text-xs font-bold tracking-[.17em] text-muted uppercase sm:block">Kitchen & Coffee</span></span>
         </button>
         <div className="flex items-center gap-2 sm:gap-4">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#dbe7d8] bg-[#edf4ea] px-2.5 py-1.5 text-xs font-extrabold whitespace-nowrap text-[#295e35] sm:px-3"><span className="size-1.5 rounded-full bg-[#38864b]"/> Open Now<span className="hidden font-semibold sm:inline">· Avg prep 12 min</span></span>
+          {campaignActive && <a href="#events" className="inline-flex min-h-11 items-center gap-1 rounded-full border border-[#e4c9b7] bg-[#fff4e8] px-2.5 text-sm font-extrabold whitespace-nowrap text-[#843d28] hover:border-cinnamon"><span className="hidden min-[380px]:inline-flex"><Icon name="spark" size={15}/></span>Events</a>}
+          <span className={`${campaignActive ? 'hidden md:inline-flex' : 'inline-flex'} items-center gap-1.5 rounded-full border border-[#dbe7d8] bg-[#edf4ea] px-2.5 py-1.5 text-xs font-extrabold whitespace-nowrap text-[#295e35] sm:px-3`}><span className="size-1.5 rounded-full bg-[#38864b]"/> Open Now<span className="hidden font-semibold sm:inline">· Avg prep 12 min</span></span>
           <button onClick={openCheckout} aria-label={`Open cart, ${count} items`} className="relative grid size-11 shrink-0 place-items-center rounded-xl border border-line bg-white hover:text-brand"><Icon name="bag" size={19}/><span className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border border-canvas bg-brand text-xs font-bold text-white">{count}</span></button>
         </div>
       </div>
@@ -451,6 +488,8 @@ function Menu() {
           </div>
         </section>
 
+        {campaignActive && <Events onReserve={setRsvpEvent}/>}
+
         <section className="mt-6" aria-labelledby="menu-title">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div><p className="text-xs font-extrabold tracking-[.19em] text-brand uppercase">Made fresh to order</p><h2 id="menu-title" ref={menuHeading} tabIndex={-1} className="mt-1 scroll-mt-24 font-display text-[35px] leading-[1.08] font-bold tracking-[-.04em] sm:text-[42px]">Explore the menu</h2></div>
@@ -467,7 +506,7 @@ function Menu() {
             <div className="flex flex-wrap items-center gap-1 rounded-xl bg-[#f0ece5] p-1" aria-label="Dietary filter">
               {['All','Pure Veg','Non-Veg'].map(value => <button key={value} aria-pressed={diet === value} onClick={() => setDiet(value)} className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-sm font-bold ${diet === value ? 'bg-white text-ink shadow-sm' : 'text-muted hover:text-ink'}`}>{value !== 'All' && <Diet veg={value === 'Pure Veg'}/>} {value}</button>)}
             </div>
-            {promo && <span className="rounded-full border border-[#c9d7c4] bg-peach px-3 py-1 text-xs font-extrabold text-brand">WINTER15 {eligible > 499 ? 'applied' : 'saved for checkout'}</span>}
+            {promo && <span className="rounded-full border border-[#c9d7c4] bg-peach px-3 py-1 text-xs font-extrabold text-brand">{promo} {discount ? 'applied' : 'saved for checkout'}</span>}
           </div>
 
           {showCombos && <ComboStrip items={visibleCombos} cart={cart} onAdd={addCombo} onChange={changeQuantity} onClear={clearFilters} allDeals={category === 'Combos'}/>}
@@ -503,6 +542,7 @@ function Menu() {
     </aside>}
 
     {gallery && <CafeGallery onClose={() => setGallery(false)}/>}
+    {rsvpEvent && <Sheet title="Reserve a table / RSVP" onClose={() => setRsvpEvent(null)}><RSVPForm initialEvent={rsvpEvent} onClose={() => setRsvpEvent(null)}/></Sheet>}
     {activeItem && <Sheet title="Customize your item" onClose={() => setActiveItem(null)}><Customize key={activeItem.id} item={activeItem} onAdd={addItem}/></Sheet>}
     {activeCombo && <ComboChoice combo={activeCombo} onClose={() => setActiveCombo(null)} onAdd={choice => { addItem(activeCombo, comboOptions(choice)); setActiveCombo(null) }}/>}
     {checkingOut && !confirming && <Sheet title="Your order" onClose={() => setCheckingOut(false)}>
@@ -512,9 +552,12 @@ function Menu() {
           <ul className="divide-y divide-line">{cart.map(line => <li key={line.key} className="flex flex-wrap items-center justify-between gap-2 py-3"><div className="min-w-0 flex-1"><p className="text-sm font-extrabold">{line.item.name}</p><p className="mt-1 text-sm text-muted">{lineDetails(line)}</p><p className="mt-1 text-sm font-bold">{money(line.unit * line.quantity)}</p></div><Stepper quantity={line.quantity} name={line.item.name} onMinus={() => changeQuantity(line.key, -1)} onPlus={() => changeQuantity(line.key, 1)}/></li>)}</ul>
           {cookies > 0 && <p className="rounded-lg bg-peach p-3 text-sm font-bold text-brand">{cookies} × Gingerbread Cookie · Free</p>}
           <fieldset><legend className="mb-2 font-extrabold">Tip the team</legend><div className="flex flex-wrap gap-2">{[0,20,30,50].map(value => <button type="button" aria-pressed={tip === value} key={value} onClick={() => setTip(value)} className={`${outline} ${tip === value ? 'border-brand text-brand' : ''}`}>{value ? money(value) : 'No tip'}</button>)}</div></fieldset>
-          <div><label htmlFor="promo" className="mb-2 block font-extrabold">Promo code</label><div className="flex gap-2"><input id="promo" value={code} placeholder="Try WINTER15" className={field} onChange={e => { setCode(e.target.value); setPromo(false); setPromoMessage('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyPromo() } }}/><button type="button" className={outline} onClick={applyPromo}>Apply</button></div>{(promoMessage || promo) && <p role="status" className="mt-2 text-sm text-muted">{promoMessage || (discount ? 'WINTER15 applied: 15% off.' : 'WINTER15 needs a subtotal above ₹499 after combo savings.')}</p>}</div>
+          <div><label htmlFor="promo" className="mb-2 block font-extrabold">Promo code</label><div className="flex gap-2"><input id="promo" value={code} placeholder={campaignActive ? 'WINTER15 or NEWYEAR15' : 'Try WINTER15'} className={field} onChange={e => { setCode(e.target.value); setPromo(null); setPromoMessage('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyPromo() } }}/><button type="button" className={outline} onClick={applyPromo}>Apply</button></div>
+            {campaignActive && <button type="button" onClick={() => { setCode('NEWYEAR15'); setPromo('NEWYEAR15'); setPromoMessage('') }} className="inline-flex min-h-11 items-center text-left text-sm font-bold text-[#843d28] underline underline-offset-4">Use NEWYEAR15 · 15% off combos and party platters</button>}
+            {(promoMessage || promo) && <p role="status" className="mt-2 text-sm text-muted">{promoMessage || promoStatus}</p>}
+          </div>
           <fieldset><legend className="mb-2 font-extrabold">Payment method</legend><div className="flex flex-wrap gap-2">{['UPI / GPay / PhonePe','Card','Pay at Counter'].map(value => <label className={outline + ' cursor-pointer'} key={value}><input type="radio" name="payment" className="accent-brand" checked={payment === value} onChange={() => setPayment(value)}/>{value}</label>)}</div></fieldset>
-          <dl className="space-y-2 rounded-xl border border-line bg-white p-4 text-sm">{[['Subtotal', money(subtotal)], ...(comboSavings ? [['Winter combo savings', `−${money(comboSavings)}`]] : []), ...(discount ? [['WINTER15 discount', `−${money(discount)}`]] : []), ['GST (5% after discounts)', money(gst)], ['Tip', money(tip)], ['Total', money(total)]].map(([label, value]) => <div key={label} className={`flex justify-between gap-2 ${label === 'Total' ? 'mt-2 border-t border-line pt-3 text-base font-extrabold' : 'text-muted'}`}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          <dl className="space-y-2 rounded-xl border border-line bg-white p-4 text-sm">{[['Subtotal', money(subtotal)], ...(comboSavings ? [['Winter combo savings', `−${money(comboSavings)}`]] : []), ...(discount ? [[`${promo} discount`, `−${money(discount)}`]] : []), ['GST (5% after discounts)', money(gst)], ['Tip', money(tip)], ['Total', money(total)]].map(([label, value]) => <div key={label} className={`flex justify-between gap-2 ${label === 'Total' ? 'mt-2 border-t border-line pt-3 text-base font-extrabold' : 'text-muted'}`}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
           {error && <p role="alert" className="rounded-lg bg-peach p-3 text-sm font-bold text-brand">{error}</p>}
           <p className="text-sm text-muted">Demo only. No money is collected. Use sample contact details; they won’t be saved.</p>
           <button type="submit" className={primary + ' w-full'}>Place Order · {money(total)}<Icon name="arrow" size={17}/></button>

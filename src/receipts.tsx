@@ -27,11 +27,11 @@ export function prepMinutes(items: { category: string; time: number; quantity: n
 const totalLabel = (ticket: Ticket) => ticket.payment_status === 'pay_at_counter' ? 'Due at counter' : 'Total (simulated payment)'
 function bill(ticket: Ticket): [string, number][] {
   if (!ticket.receipt) return []
-  const { subtotal, comboSavings, discount, gst, tip } = ticket.receipt
+  const { subtotal, comboSavings, discount, gst, tip, promoCode } = ticket.receipt
   return [
     ['Subtotal', subtotal],
     ...(comboSavings ? [['Winter combo savings', -comboSavings] as [string, number]] : []),
-    ['WINTER15 discount', -discount],
+    ...(discount ? [[`${promoCode ?? 'WINTER15'} discount`, -discount] as [string, number]] : []),
     ['GST (5%)', gst],
     ...(tip ? [['Tip', tip] as [string, number]] : []),
   ]

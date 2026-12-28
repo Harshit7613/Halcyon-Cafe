@@ -20,7 +20,7 @@ export type Ticket = {
   prep_minutes?: number
   estimated_prep_minutes?: number
   prep_finished_at?: string
-  receipt?: { subtotal: number; comboSavings: number; discount: number; gst: number; tip: number }
+  receipt?: { subtotal: number; comboSavings: number; discount: number; gst: number; tip: number; promoCode?: 'WINTER15' | 'NEWYEAR15' }
 }
 const storeKey = 'halcyon-orders-v2'
 const localEvent = 'halcyon-orders-updated'
